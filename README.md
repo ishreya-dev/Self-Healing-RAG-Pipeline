@@ -8,7 +8,7 @@
 ![LangGraph](https://img.shields.io/badge/LangGraph-Stateful-orange)
 ![FAISS](https://img.shields.io/badge/FAISS-Vector_Search-red)
 ![License](https://img.shields.io/badge/License-MIT-yellow)
-![CI](https://github.com/<username>/<repo>/actions/workflows/tests.yml/badge.svg)
+![CI](https://github.com/ishreya-dev/Self-Healing-RAG-Pipeline/actions/workflows/tests.yml/badge.svg)
 
 ## Table of Contents
 
@@ -278,7 +278,7 @@ pytest
 
 The repository includes unit, integration, graph, and API tests under `tests/`.
 
-"97 tests passing"
+**97 tests passing**
 
 ![alt text](<Screenshot 2026-07-03 223459.png>)
 
