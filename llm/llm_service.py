@@ -12,6 +12,14 @@ import time
 from typing import Optional
 
 from config.settings import settings
+from llm.exceptions import (
+    ProviderAuthenticationError,
+    ProviderRateLimitError,
+    ProviderResponseError,
+    ProviderTimeoutError,
+    ProviderUnavailableError,
+    ProviderValidationError,
+)
 from llm.metrics import get_metrics_collector
 from llm.provider_interface import LLMRequest, LLMResponse
 from llm.provider_manager import ProviderManager
@@ -191,20 +199,108 @@ class LLMService:
             except Exception as exc:
                 last_error = exc
                 
-                if attempt < max_retries:
+                # Check if error is retryable
+                is_retryable = self._is_retryable_error(exc)
+                
+                if attempt < max_retries and is_retryable:
                     logger.warning(
-                        f"Generation attempt {attempt + 1} failed, retrying: {exc}",
-                        extra={"fields": {"attempt": attempt + 1, "error": str(exc)}},
+                        f"Generation attempt {attempt + 1} failed with retryable error, retrying: {exc}",
+                        extra={
+                            "fields": {
+                                "attempt": attempt + 1,
+                                "error": str(exc),
+                                "error_type": type(exc).__name__,
+                                "retryable": True,
+                            }
+                        },
                     )
                 else:
-                    logger.error(
-                        f"Generation failed after {max_retries + 1} attempts: {exc}",
-                        exc_info=True,
-                    )
+                    # Non-retryable error or final attempt
+                    if not is_retryable:
+                        logger.error(
+                            f"Generation failed with non-retryable error: {exc}",
+                            extra={
+                                "fields": {
+                                    "attempt": attempt + 1,
+                                    "error": str(exc),
+                                    "error_type": type(exc).__name__,
+                                    "retryable": False,
+                                }
+                            },
+                        )
+                    else:
+                        logger.error(
+                            f"Generation failed after {max_retries + 1} attempts: {exc}",
+                            exc_info=True,
+                            extra={
+                                "fields": {
+                                    "attempt": attempt + 1,
+                                    "error": str(exc),
+                                    "error_type": type(exc).__name__,
+                                }
+                            },
+                        )
                     raise
         
         # Should not reach here, but just in case
-        raise last_error
+        if last_error is not None:
+            raise last_error
+    
+    def _is_retryable_error(self, exc: Exception) -> bool:
+        """Determine if an error should be retried.
+        
+        Args:
+            exc: Exception to classify
+            
+        Returns:
+            True if error is retryable
+        """
+        # Import here to avoid circular dependency
+        from llm.exceptions import (
+            ProviderAuthenticationError,
+            ProviderRateLimitError,
+            ProviderResponseError,
+            ProviderTimeoutError,
+            ProviderUnavailableError,
+            ProviderValidationError,
+            ProviderError,
+        )
+        
+        # Provider-specific error classification
+        if isinstance(exc, ProviderError):
+            retryable_errors = (
+                ProviderRateLimitError,
+                ProviderTimeoutError,
+                ProviderUnavailableError,
+                ProviderResponseError,
+            )
+            non_retryable_errors = (
+                ProviderAuthenticationError,
+                ProviderValidationError,
+            )
+            
+            if isinstance(exc, non_retryable_errors):
+                return False
+            
+            if isinstance(exc, retryable_errors):
+                return True
+            
+            # Unknown ProviderError - retry by default
+            return True
+        
+        # For non-ProviderError exceptions, check error message patterns
+        error_str = str(exc).lower()
+        
+        # Retryable patterns
+        if any(pattern in error_str for pattern in ["timeout", "timed out", "rate limit", "429", "quota"]):
+            return True
+        
+        # Non-retryable patterns
+        if any(pattern in error_str for pattern in ["unauthorized", "401", "invalid api key", "authentication"]):
+            return False
+        
+        # Default: retry unknown errors
+        return True
     
     def get_metrics(self) -> dict:
         """Get provider metrics.

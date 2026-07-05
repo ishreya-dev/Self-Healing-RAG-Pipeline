@@ -280,7 +280,8 @@ The repository includes unit, integration, graph, and API tests under `tests/`.
 
 **97 tests passing**
 
-![alt text](<Screenshot 2026-07-03 223459.png>)
+![alt text](<Screenshot 2026-07-05 131301.png>)
+97 tests passing with no project-level warnings. The remaining warning originates from FastAPI/Starlette's current TestClient implementation and will disappear once the ecosystem fully migrates to httpx2.
 
 ## Health Monitoring
 

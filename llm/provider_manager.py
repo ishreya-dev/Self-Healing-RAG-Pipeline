@@ -157,12 +157,21 @@ class ProviderManager:
                     },
                 )
                 
+                # Record success metrics
+                tokens = None
+                if response.usage:
+                    tokens = response.usage.get("total_tokens")
+                self._metrics.record_success(provider_name, latency, tokens)
+                
                 return response
                 
             except ProviderError as exc:
                 last_error = exc
                 
-                # Check if we should failover
+                # Record failure metrics
+                self._metrics.record_failure(provider_name)
+                
+                # Log the error with appropriate severity
                 if self._is_retryable_error(exc):
                     logger.warning(
                         f"Provider {provider_name} failed with retryable error: {exc}",
@@ -171,26 +180,31 @@ class ProviderManager:
                                 "provider": provider_name,
                                 "error_type": type(exc).__name__,
                                 "error_message": str(exc),
+                                "retryable": True,
                             }
                         },
                     )
-                    continue
                 else:
-                    # Non-retryable error, stop trying
-                    logger.error(
+                    # Non-retryable error (e.g., auth, validation)
+                    # Log as warning but continue to next provider
+                    # Authentication failure for one provider must NOT prevent trying others
+                    logger.warning(
                         f"Provider {provider_name} failed with non-retryable error: {exc}",
                         extra={
                             "fields": {
                                 "provider": provider_name,
                                 "error_type": type(exc).__name__,
                                 "error_message": str(exc),
+                                "retryable": False,
                             }
                         },
                     )
-                    raise
+                # Continue to next provider regardless of error type
+                continue
             
             except Exception as exc:
                 last_error = exc
+                self._metrics.record_failure(provider_name)
                 logger.error(
                     f"Provider {provider_name} failed with unexpected error: {exc}",
                     exc_info=True,
